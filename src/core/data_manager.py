@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 # core.git_info's module docstring for the separate, automatic
 # git_commit/git_dirty reproducibility tracking this hand-maintained
 # string does *not* need to (and isn't meant to) replace.
-DATA_MANAGER_VERSION = "v1.3.2"
+DATA_MANAGER_VERSION = "v1.3.3"
 
 # --------------------------------------------------
 # II. Internal helpers
@@ -45,18 +45,69 @@ def format_time_mmss(seconds: float) -> str:
     return f"{m:02d}:{s:02d}"
 
 
+def _gpx_local_name(tag: str) -> str:
+    """Return the un-namespaced element name of an ElementTree tag.
+
+    ElementTree writes a namespaced tag as ``{uri}local``. Matching on
+    the local name, rather than one fixed GPX 1.1 URI, is what lets
+    _parse_gpx_to_ndarray accept GPX 1.0, default-namespace, and
+    unnamespaced files without enumerating every URI a writer might use.
+    """
+    if tag.startswith("{") and "}" in tag:
+        return tag.split("}", 1)[1]
+    return tag
+
+
+def _iter_gpx_points(root: ET.Element, local_names: set[str]):
+    """Yield descendant elements whose local name is in local_names."""
+    for elem in root.iter():
+        if _gpx_local_name(elem.tag) in local_names:
+            yield elem
+
+
+def _child_text_by_local_name(parent: ET.Element, local_name: str) -> str | None:
+    """Return the text of the first child with this local name, if any."""
+    for child in parent:
+        if _gpx_local_name(child.tag) == local_name:
+            return child.text
+    return None
+
+
 def _parse_gpx_to_ndarray(xml_text: str) -> np.ndarray:
-    """Parse a GPX XML string and return a (N, 3) array of [lat, lon, elevation]."""
+    """Parse a GPX XML string and return a (N, 3) array of [lat, lon, elevation].
+
+    Points are matched by local element name, not by a single namespace
+    URI. Searching only for GPX 1.1 namespaced ``<trkpt>`` used to
+    return an empty array for otherwise valid GPX 1.0 (or unnamespaced)
+    tracks, after which load_course handed that empty array to
+    _clean_and_project and crashed with a NumPy AxisError.
+
+    A course here has to be a track: only ``trkpt`` elements are
+    accepted. A file with no track points -- including a route-only
+    ``rte``/``rtept`` file -- raises ValueError rather than falling
+    back to route points or returning empty. Each ``trkpt`` must have
+    a non-empty ``ele``; missing or empty elevation raises ValueError
+    instead of defaulting to 0.0 m, which would silently treat the
+    course as flat.
+    """
     root = ET.fromstring(xml_text)
-    ns = {'gpx': 'http://www.topografix.com/GPX/1/1'}
+    point_elems = list(_iter_gpx_points(root, {"trkpt"}))
+    if not point_elems:
+        raise ValueError(
+            "GPX file contains no track points (<trkpt>); "
+            "route-only files (<rte>) are not accepted"
+        )
+
     pts = []
-    for trkpt in root.findall('.//gpx:trkpt', ns):
-        lat_str, lon_str = trkpt.get('lat'), trkpt.get('lon')
+    for point in point_elems:
+        lat_str, lon_str = point.get("lat"), point.get("lon")
         if lat_str is None or lon_str is None:
-            raise ValueError("GPX <trkpt> is missing a required lat/lon attribute")
+            raise ValueError("GPX point is missing a required lat/lon attribute")
         lat, lon = float(lat_str), float(lon_str)
-        ele_elem = trkpt.find('gpx:ele', ns)
-        ele = float(ele_elem.text) if (ele_elem is not None and ele_elem.text is not None) else 0.0
+        ele_text = _child_text_by_local_name(point, "ele")
+        if ele_text is None or ele_text.strip() == "":
+            raise ValueError("GPX <trkpt> has a missing or empty <ele> element")
+        ele = float(ele_text)
         pts.append([lat, lon, ele])
     return np.array(pts)
 
