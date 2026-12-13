@@ -22,8 +22,8 @@ Course extraction pipeline (find_course_matches):
         Goal: accurate lap-end determination.
 
     Stage 2.5 (inside find_course_matches):
-        Reject any candidate whose GPS-spline distance disagrees with
-        course_distance_m by more than a fixed 10%.
+        Reject any candidate whose FIT odometer distance disagrees with
+        course_distance_m by more than a fixed 30%.
 
     Stage 3 - _validate_candidates():
         Compute trajectory similarity (discrete Fréchet distance) between
@@ -44,7 +44,7 @@ Public API:
 import bisect
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import overload
 
 import numpy as np
@@ -2111,9 +2111,9 @@ def _make_activity_record(
     # fit.timestamp_ms[0] itself is corrupt, a real data problem that
     # should surface, not a display value worth papering over.
     try:
-        start_time = datetime.utcfromtimestamp(
-            fit.timestamp_ms[0] / 1000.0 + t_start_point_s
-        )
+        start_time = datetime.fromtimestamp(
+            fit.timestamp_ms[0] / 1000.0 + t_start_point_s, tz=timezone.utc
+        ).replace(tzinfo=None)
     except (OSError, OverflowError, ValueError) as e:
         raise ValueError(
             f"invalid start_time timestamp (fit.timestamp_ms[0]="
@@ -2182,11 +2182,10 @@ def _rescale_distance_to_target(
     distributed difference, not a jump concentrated at one point, so a
     uniform rescale matches its actual distribution.
 
-    find_course_matches()'s Stage 2.5 already rejects any candidate whose
-    GPS-derived distance disagrees with course_distance_m by more than a
-    fixed 10% before this is ever called, so the scale factor here is
-    always small — this corrects line-choice residual, it does not
-    paper over a fundamentally wrong match.
+    find_course_matches()'s Stage 2.5 has already rejected any candidate
+    whose FIT odometer distance disagrees with course_distance_m by more
+    than 30%, a rough wrong-course filter. That gate is on the odometer,
+    not on d_src, so it does not by itself bound the scale factor here.
 
     Args:
         d_src: Raw cumulative distance array [m], d_src[0] == 0.

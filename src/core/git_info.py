@@ -62,13 +62,16 @@ embedded course geometry), and core/schema.py (the PowerBlocks/
 CourseProfile shapes every simulator's kernel passes data through -- a
 field rename or reinterpretation there can change results without any
 individual simulator file's own lines changing at all).
-core/course_geometry.py's geometry preprocessing (course fitting, curvature,
-speed limits, wind geometry) is deliberately excluded too, for the same
-reason as the optimizer: build_course_profile decodes the *stored*
-course geometry from the strategy JSON rather than recomputing it, so
-editing that file has no bearing on re-simulating an already-decided
-strategy either (only on eidos.apps.generator's initial generation run,
-which stamps its own git_commit/git_dirty fresh each time regardless).
+core/course_geometry.py is excluded too, although only part of it is
+irrelevant here. Its B-spline course fit runs only during
+eidos.apps.generator's initial generation run, which stamps its own
+git_commit/git_dirty fresh each time, because build_course_profile
+decodes the *stored* course geometry from the strategy JSON rather than
+refitting it. But _compute_wind_geometry, in the same file, does run
+during re-simulation: sim_kiritsubo's recompute_course_physics calls it
+to turn the stored heading and the wind direction into cos_phi/sin_phi.
+An edit to that function would change re-simulated results without this
+check noticing.
 check_reproducibility() below diffs *only* these paths between the
 stored and current commit (`git diff --quiet <a> <b> -- <paths>`) before
 deciding whether to warn, rather than comparing the two hashes directly.

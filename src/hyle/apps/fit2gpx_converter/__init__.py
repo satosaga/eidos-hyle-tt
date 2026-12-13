@@ -1132,6 +1132,12 @@ def make_handler(fit_path: Path, parsed_payload_bytes: bytes):
             if not filename:
                 self._send(400, b"missing ?filename=", "text/plain")
                 return
+            # Only a bare file name is accepted, so the GPX always lands
+            # next to the FIT: "../x.gpx", "/abs/x.gpx" and "sub/x.gpx"
+            # are refused before anything is written.
+            if Path(filename).name != filename or filename in (".", ".."):
+                self._send(400, b"?filename= must be a plain file name", "text/plain")
+                return
 
             length = int(self.headers.get("Content-Length", 0))
             gpx_text = self.rfile.read(length).decode("utf-8")

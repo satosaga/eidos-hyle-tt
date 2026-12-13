@@ -643,7 +643,7 @@ def export_strategy_pdf(data: StrategyData, output_dir: str) -> tuple[str, str]:
 
 
 def build_strategy_data_from_export(target, course, sim_results: dict,
-                                    if_list: list, settings: dict = {}) -> StrategyData:
+                                    if_list: list, settings: dict | None = None) -> StrategyData:
     """
     Factory that builds a StrategyData from the data structures used by eidos.apps.exporter.
 
@@ -679,5 +679,5 @@ def build_strategy_data_from_export(target, course, sim_results: dict,
         course_dist_km=course_dist_km,
         course_alt_m=course_alt_m,
         w_prime=target.w_prime,
-        settings=settings,
+        settings={} if settings is None else settings,
     )

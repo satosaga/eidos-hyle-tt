@@ -967,7 +967,7 @@ class TTSimulatorViewer(QMainWindow):
 
         finally:
             self.export_button.setEnabled(True)
-            return log_content
+        return log_content
 
     @Slot(int)
     def sync_cursor_from_slider(self, value):
